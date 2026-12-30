@@ -43,18 +43,27 @@ nav?.querySelectorAll("a").forEach(a=>a.addEventListener("click",()=>nav.classLi
 async function renderLampMap(){
  const host=$("urbanMap");if(!host)return;
  try{
-  const response=await fetch("/data/iran-outline.geojson");if(!response.ok)throw new Error("map data unavailable");
-  const feature=await response.json(),ring=feature.geometry.coordinates[0];
-  const xs=ring.map(p=>p[0]),ys=ring.map(p=>p[1]),minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
+  const [outlineResponse,provinceResponse]=await Promise.all([fetch("/data/iran-outline.geojson"),fetch("/data/iran-provinces.geojson")]);
+  if(!outlineResponse.ok||!provinceResponse.ok)throw new Error("map data unavailable");
+  const outline=await outlineResponse.json(),provinceData=await provinceResponse.json();
+  const ring=outline.geometry.coordinates[0],xs=ring.map(p=>p[0]),ys=ring.map(p=>p[1]);
+  const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
   const W=760,H=620,pad=42,scale=Math.min((W-pad*2)/(maxX-minX),(H-pad*2)/(maxY-minY));
   const project=([lon,lat])=>[(W-(maxX-minX)*scale)/2+(lon-minX)*scale,(H-(maxY-minY)*scale)/2+(maxY-lat)*scale];
-  const path=ring.map((p,i)=>{const [x,y]=project(p);return (i?"L":"M")+x.toFixed(1)+" "+y.toFixed(1)}).join(" ")+" Z";
-  const projectCounts={};projects.forEach(p=>{projectCounts[p.city]=(projectCounts[p.city]||0)+1;});
-  const lamps=cities.map(city=>{
-   const [x,y]=project([city.coords[1],city.coords[0]]),count=projectCounts[city.name]||0,active=count>0;
-   return '<g class="hanging-lamp '+(active?"is-lit":"is-off")+'" data-lamp-city="'+city.id+'" tabindex="0" role="button" aria-label="'+escapeHtml(city.name)+(active?"، دارای "+count+" پروژه نمونه":"، بدون پروژه ثبت‌شده")+'" transform="translate('+x.toFixed(1)+' '+y.toFixed(1)+')" data-city="'+city.id+'"><path class="lamp-wire" d="M0 -82 V-13"/><path class="lamp-halo" d="M0 -7 L-22 17 L22 17 Z"/><path class="lamp-shade" d="M-13 -12 Q0 -23 13 -12 L9 0 L-9 0 Z"/><circle class="lamp-bulb" cx="0" cy="3" r="5"/><circle class="lamp-pulse" cx="0" cy="5" r="16"/><text class="lamp-city" x="0" y="34">'+escapeHtml(city.name)+'</text>'+(active?'<text class="lamp-count" x="0" y="49">'+count+' پروژه نمونه</text>':'')+'</g>';
+  const ringPath=r=>r.map((p,i)=>{const [x,y]=project(p);return (i?"L":"M")+x.toFixed(1)+" "+y.toFixed(1)}).join(" ")+" Z";
+  const provinceForCity={تهران:"تهران",اصفهان:"اصفهان",شیراز:"فارس",تبریز:"آذربایجان شرقی",مشهد:"خراسان رضوی",اهواز:"خوزستان"};
+  const projectCounts={};projects.forEach(p=>{const province=provinceForCity[p.city];if(province)projectCounts[province]=(projectCounts[province]||0)+1;});
+  const normalize=s=>String(s||"").replace(/[\u200c\u200f\u200e]/g,"").replace(/ي/g,"ی").replace(/ك/g,"ک").trim();
+  const provinceShapes=provinceData.features.map(feature=>{
+   const name=normalize(feature.properties.name),active=(projectCounts[name]||0)>0;
+   const polygons=feature.geometry.coordinates.map(poly=>poly.map(ringPath).join(" "));
+   return '<path class="province-shape '+(active?"province-lit":"")+'" data-province="'+escapeHtml(name)+'" d="'+polygons.join(" ")+'" fill-rule="evenodd"><title>'+escapeHtml(name)+(active?" · پروژه نمونه دارد":" · پروژه‌ای ثبت نشده")+'</title></path>';
   }).join("");
-  host.innerHTML='<svg class="iran-lamp-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="نقشه جغرافیایی ایران با چراغ‌های آویزان شهرها"><defs><filter id="lampGlow" x="-200%" y="-200%" width="400%" height="400%"><feGaussianBlur stdDeviation="7" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter><pattern id="mapGrid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M28 0H0V28" fill="none" stroke="#d5c28c" stroke-opacity=".08"/></pattern></defs><rect width="'+W+'" height="'+H+'" fill="url(#mapGrid)"/><path class="iran-outline-shadow" d="'+path+'"/><path class="iran-outline" d="'+path+'"/>'+lamps+'</svg>';
+  const lamps=cities.map(city=>{
+   const [x,y]=project([city.coords[1],city.coords[0]]),count=projectCounts[normalize(provinceForCity[city.name])]||0,active=count>0;
+   return '<g class="hanging-lamp '+(active?"is-lit":"is-off")+'" data-lamp-city="'+city.id+'" tabindex="0" role="button" aria-label="'+escapeHtml(city.name)+(active?"، دارای پروژه نمونه":"، بدون پروژه ثبت‌شده")+'" transform="translate('+x.toFixed(1)+' '+y.toFixed(1)+')" data-city="'+city.id+'"><path class="lamp-wire" d="M0 -82 V-13"/><path class="lamp-halo" d="M0 -7 L-22 17 L22 17 Z"/><path class="lamp-shade" d="M-13 -12 Q0 -23 13 -12 L9 0 L-9 0 Z"/><circle class="lamp-bulb" cx="0" cy="3" r="5"/><circle class="lamp-pulse" cx="0" cy="5" r="16"/><text class="lamp-city" x="0" y="34">'+escapeHtml(city.name)+'</text>'+(active?'<text class="lamp-count" x="0" y="49">'+count+' پروژه نمونه در استان</text>':'')+'</g>';
+  }).join("");
+  host.innerHTML='<svg class="iran-lamp-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="نقشه ایران با مرز ۳۱ استان و چراغ‌های آویزان شهرها"><defs><filter id="lampGlow" x="-200%" y="-200%" width="400%" height="400%"><feGaussianBlur stdDeviation="7" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter><pattern id="mapGrid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M28 0H0V28" fill="none" stroke="#d5c28c" stroke-opacity=".08"/></pattern></defs><rect width="'+W+'" height="'+H+'" fill="url(#mapGrid)"/><path class="iran-outline-shadow" d="'+ringPath(ring)+'"/><g class="province-layer">'+provinceShapes+'</g><path class="iran-outline" d="'+ringPath(ring)+'"/>'+lamps+'</svg>';
   host.querySelectorAll(".hanging-lamp").forEach(el=>{const open=()=>{const city=cities.find(c=>c.id===el.dataset.city);if(city)showCity(city);};el.addEventListener("click",open);el.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();open();}});});
  }catch(error){host.innerHTML='<p class="map-error">بارگذاری مرز جغرافیایی نقشه ممکن نشد. لطفاً اتصال اینترنت را بررسی کنید.</p>';}
 }
