@@ -25,10 +25,10 @@ const $=id=>document.getElementById(id);
 const escapeHtml=value=>String(value).replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
 function showCity(city){$("modalCityName").textContent=city.name;$("modalCityMeta").textContent=city.meta+" · موضوع نمونه: "+city.theme;$("cityModal").hidden=false;}
 const search=$("citySearch"),cards=[...document.querySelectorAll(".city-card")],empty=$("emptyState");
-let map=null,markersById={};
+let markersById={};
 function filterCities(){
  const q=(search?.value||"").trim().toLocaleLowerCase("fa");let count=0;
- cards.forEach(card=>{const city=cities.find(item=>card.dataset.city.includes(item.id));const match=!q||((city?.name||"")+" "+(city?.meta||"")+" "+(city?.theme||"")).toLocaleLowerCase("fa").includes(q);card.hidden=!match;if(match)count++;if(city&&markersById[city.id]){if(match)markersById[city.id].addTo(map);else map.removeLayer(markersById[city.id]);}});
+ cards.forEach(card=>{const city=cities.find(item=>card.dataset.city.includes(item.id));const match=!q||((city?.name||"")+" "+(city?.meta||"")+" "+(city?.theme||"")).toLocaleLowerCase("fa").includes(q);card.hidden=!match;if(match)count++;const marker=document.querySelector('[data-lamp-city="'+city?.id+'"]');if(marker)marker.classList.toggle("filtered-out",!match);});
  if(empty)empty.hidden=count!==0;
 }
 search?.addEventListener("input",filterCities);
@@ -40,12 +40,25 @@ document.addEventListener("keydown",event=>{if(event.key==="Escape"&&modal)modal
 const menu=$("menu"),nav=$("nav");
 menu?.addEventListener("click",()=>nav.classList.toggle("open"));
 nav?.querySelectorAll("a").forEach(a=>a.addEventListener("click",()=>nav.classList.remove("open")));
-if(window.L&&$("urbanMap")){
- map=L.map("urbanMap",{scrollWheelZoom:false}).setView([32.4,53.7],5);
- L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:18,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>'}).addTo(map);
- cities.forEach(city=>{const marker=L.circleMarker(city.coords,{radius:8,color:"#f5f0e5",weight:2,fillColor:"#a88f57",fillOpacity:1}).addTo(map);marker.bindPopup('<div class="map-popup"><b>'+escapeHtml(city.name)+'</b><br><small>'+escapeHtml(city.meta)+'</small><br><button type="button" data-city-id="'+city.id+'">نمایه مقدماتی شهر</button></div>');marker.on("popupopen",event=>event.popup.getElement().querySelector("button").addEventListener("click",()=>showCity(city)));markersById[city.id]=marker;});
- window.addEventListener("load",()=>setTimeout(()=>map.invalidateSize(),150));
-}else if($("urbanMap")){$("urbanMap").innerHTML="برای نمایش نقشه، اتصال اینترنت لازم است.";}
+async function renderLampMap(){
+ const host=$("urbanMap");if(!host)return;
+ try{
+  const response=await fetch("/data/iran-outline.geojson");if(!response.ok)throw new Error("map data unavailable");
+  const feature=await response.json(),ring=feature.geometry.coordinates[0];
+  const xs=ring.map(p=>p[0]),ys=ring.map(p=>p[1]),minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
+  const W=760,H=620,pad=42,scale=Math.min((W-pad*2)/(maxX-minX),(H-pad*2)/(maxY-minY));
+  const project=([lon,lat])=>[(W-(maxX-minX)*scale)/2+(lon-minX)*scale,(H-(maxY-minY)*scale)/2+(maxY-lat)*scale];
+  const path=ring.map((p,i)=>{const [x,y]=project(p);return (i?"L":"M")+x.toFixed(1)+" "+y.toFixed(1)}).join(" ")+" Z";
+  const projectCounts={};projects.forEach(p=>{projectCounts[p.city]=(projectCounts[p.city]||0)+1;});
+  const lamps=cities.map(city=>{
+   const [x,y]=project(city.coords),count=projectCounts[city.name]||0,active=count>0;
+   return '<g class="hanging-lamp '+(active?"is-lit":"is-off")+'" data-lamp-city="'+city.id+'" tabindex="0" role="button" aria-label="'+escapeHtml(city.name)+(active?"، دارای "+count+" پروژه نمونه":"، بدون پروژه ثبت‌شده")+'" transform="translate('+x.toFixed(1)+' '+y.toFixed(1)+')" data-city="'+city.id+'"><path class="lamp-wire" d="M0 -82 V-13"/><path class="lamp-halo" d="M0 -7 L-22 17 L22 17 Z"/><path class="lamp-shade" d="M-13 -12 Q0 -23 13 -12 L9 0 L-9 0 Z"/><circle class="lamp-bulb" cx="0" cy="3" r="5"/><circle class="lamp-pulse" cx="0" cy="5" r="16"/><text class="lamp-city" x="0" y="34">'+escapeHtml(city.name)+'</text>'+(active?'<text class="lamp-count" x="0" y="49">'+count+' پروژه نمونه</text>':'')+'</g>';
+  }).join("");
+  host.innerHTML='<svg class="iran-lamp-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="نقشه جغرافیایی ایران با چراغ‌های آویزان شهرها"><defs><filter id="lampGlow" x="-200%" y="-200%" width="400%" height="400%"><feGaussianBlur stdDeviation="7" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter><pattern id="mapGrid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M28 0H0V28" fill="none" stroke="#d5c28c" stroke-opacity=".08"/></pattern></defs><rect width="'+W+'" height="'+H+'" fill="url(#mapGrid)"/><path class="iran-outline-shadow" d="'+path+'"/><path class="iran-outline" d="'+path+'"/>'+lamps+'</svg>';
+  host.querySelectorAll(".hanging-lamp").forEach(el=>{const open=()=>{const city=cities.find(c=>c.id===el.dataset.city);if(city)showCity(city);};el.addEventListener("click",open);el.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();open();}});});
+ }catch(error){host.innerHTML='<p class="map-error">بارگذاری مرز جغرافیایی نقشه ممکن نشد. لطفاً اتصال اینترنت را بررسی کنید.</p>';}
+}
+renderLampMap();
 /* Comparison module — synthetic fixture data to test interaction only. */
 const compareLabels=["دسترسی به خدمات","کیفیت محیط","پویایی شهری","تاب‌آوری"];
 function renderComparison(){
