@@ -76,11 +76,15 @@ function renderProjects(){
  if($("projectCount"))$("projectCount").textContent=rows.length+" مورد";
 }
 $("projectFilter")?.addEventListener("change",renderProjects);$("statusFilter")?.addEventListener("change",renderProjects);renderProjects();
-/* Contribution currently creates a mail draft; no data is stored or transmitted by this page. */
+/* Contribution creates a local draft that users can copy; no data is transmitted or stored. */
 $("contributeForm")?.addEventListener("submit",event=>{
  event.preventDefault();const form=new FormData(event.currentTarget);
- const subject="مشارکت در اطلس شهری ایران — "+form.get("place");
- const body="محدوده: "+form.get("place")+"\nنوع مشارکت: "+form.get("kind")+"\nشرح:\n"+form.get("details")+"\n\nاین پیام از فرم مشارکت نسخه آزمایشی اطلس آماده شده است.";
- $("formFeedback").textContent="پیش‌نویس ایمیل آماده شد؛ پس از باز شدن برنامه ایمیل، آن را بررسی و ارسال کنید.";
- window.location.href="mailto:atlas@iranfuturelab.org?subject="+encodeURIComponent(subject)+"&body="+encodeURIComponent(body);
+ const draft="مشارکت در اطلس شهری ایران\n\nمحدوده: "+form.get("place")+"\nنوع مشارکت: "+form.get("kind")+"\nشرح:\n"+form.get("details");
+ $("contributionDraft").value=draft;$("contributionPreview").hidden=false;
+ $("formFeedback").textContent="متن آماده شد. آن را کپی کنید و برای دبیرخانه اطلس بفرستید.";
+});
+$("copyContribution")?.addEventListener("click",async()=>{
+ const text=$("contributionDraft").value;
+ try{await navigator.clipboard.writeText(text);$("formFeedback").textContent="متن مشارکت کپی شد.";}
+ catch(error){$("contributionDraft").focus();$("contributionDraft").select();$("formFeedback").textContent="متن را انتخاب کرده‌ایم؛ از گزینه کپی مرورگر استفاده کنید.";}
 });
